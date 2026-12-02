@@ -40,6 +40,19 @@ one that does not reach the anchors, or none where one is required — or the
 client merely stopped (`peer::Unanswered`), so a host tells its audit of the
 first alone; `peer::presented` hands the client's leaf over whole, DER.
 
+**A handshake bounded in all** (`bounded`). `bounded::handshaken` drives a
+server's handshake to its end within one deadline, each read and write of
+it waiting only what is left, so a client dribbling a byte at a time is cut
+when one saying nothing is; it looks at each `Watch` whether its listener
+is stopping, and ends there, so a stop never waits out a handshake. It
+says of one that did not finish what `peer::handshaken` says, and that it
+took longer than its deadline where it did. Every listener of Xmip's own
+parts — the operate plane's, Xmip Storage's and the sync plane's — finishes
+a handshake so before it reads a request, counted in progress by
+`net::accepting::Counts` until it has (the outside review of 2026-11-28,
+on unbounded accepts; ADR-0031, amendment 2026-12-02). Until then the operate plane
+kept it for itself, and the others bounded a handshake read by read.
+
 **A browser's key, proven to a node that did not serve it** (`possession`;
 ADR-0009, amendment 2026-11-02). A web host takes its browsers' TLS and the
 nodes decide who acts, so the proof is the handshake itself.

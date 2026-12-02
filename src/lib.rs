@@ -70,6 +70,13 @@
 //! refused or it merely stopped ([`peer::Unanswered`]), and
 //! [`peer::presented`] hands the leaf over whole, DER.
 //!
+//! **A handshake bounded in all.** [`bounded::handshaken`] drives a
+//! server's handshake to its end within one deadline, each read and write
+//! waiting only what is left, so a client dribbling a byte at a time is cut
+//! when one saying nothing is, and ends it as its listener stops: every
+//! listener of Xmip's own parts finishes a handshake so before it reads a
+//! request (the outside review of 2026-11-28, on unbounded accepts).
+//!
 //! **A server a browser reaches.** [`Identity::server_asking`] asks the
 //! client for a certificate and verifies one presented against the anchors,
 //! as [`Identity::server`] does, but lets a client that presents none
@@ -91,6 +98,7 @@
 //! nothing here knows it.
 
 pub mod alpn;
+pub mod bounded;
 pub mod certificate;
 mod client;
 mod client_settings;

@@ -3,7 +3,7 @@ name = "xmip-core-library-tls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-library-tls"
+repository = "https://github.com/xmip-io/xmip-core-library-tls"
 description = "TLS for Xmip: a guarded connection, hybrid key exchange, the protocol inside agreed by ALPN, the node's certificate."
 
 [lib]

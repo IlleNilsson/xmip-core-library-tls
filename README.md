@@ -214,6 +214,28 @@ LDAP and OAuth 2.0 gates and the ACME client hold it; until 2026-11-13 the
 `Secured`) and the other three kept the trust store alone, through
 `client_trusting` and `login_trusting`, which are gone.
 
+**What a client offers and presents** (`ClientSettings`; ADR-0033,
+amendment 2026-12-03):
+
+- `ClientSettings::presenting` presents a `certificate` secret's one PEM
+  text, its chain leaf first and then its private key, when the server asks.
+  It keeps the same name and trust (the operating system's store where none
+  was given), resumes no session, and is built at each connection as the
+  secret is read. Kafka and IBM MQ present the resolved identity's
+  certificate through it. Until 2026-12-03 only `Identity` presented one,
+  and it trusted only the anchors it was handed.
+- `ClientSettings::anchored` checks against the anchors a PEM holds alone,
+  never the operating system's store.
+- `ClientSettings::offering` narrows the offer to the suites a protocol names
+  (`suite`: the suites spoken, by the names IANA registers, every one an
+  AEAD with forward secrecy), at the TLS versions they belong to, and
+  `Identity::offering` does the same for a server. This is how an IBM MQ
+  `CipherSpec` is held.
+- `ClientSettings::indicating` indicates a name of the protocol's own (SNI)
+  while the server's certificate is still checked for the given name or the
+  host: IBM MQ's channel, `to2e-qmgr1.chl.mq.ibm.com`. `peer::indicated`
+  reads it on the server's side.
+
 **One certificate reader** (`certificate`; ADR-0033, amendment
 2026-11-13). `Certificate::read` walks a certificate once over the estate's
 X.690 reader (`xmip-core-library-asn1`): what its issuer signed, its serial,

@@ -87,6 +87,21 @@ pub fn handshakes(
     kinds
 }
 
+/// A certificate for `name`, signed by its own key: the certificate as PEM,
+/// which a peer trusts as its anchor, and the one PEM text a `certificate`
+/// secret holds, the certificate then its private key — what a test
+/// presents and answers with, here and in a transport's tests.
+///
+/// # Panics
+///
+/// When the certificate cannot be made: a test's own, failing it.
+#[must_use]
+pub fn signed(name: &str) -> (String, String) {
+    let signed = rcgen::generate_simple_self_signed(vec![name.to_string()]).expect("signed");
+    let pem = signed.cert.pem();
+    (pem.clone(), pem + &signed.signing_key.serialize_pem())
+}
+
 /// A client and a server, split, over loopback ([`connected`]): with
 /// Nagle's algorithm on, a record written while the server's last one was
 /// unacknowledged waited for the client's delayed acknowledgement, forty

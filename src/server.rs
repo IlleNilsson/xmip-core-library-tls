@@ -23,6 +23,7 @@ pub fn server_config(certificate_pem: &[u8], key_pem: &[u8]) -> Result<rustls::S
     let presented = pem::certified(certificate_pem, key_pem, &provider)?;
     Ok(configuration::server(
         provider,
+        None,
         Arc::new(rustls::server::NoClientAuth),
         Arc::new(presented),
     ))

@@ -17,6 +17,7 @@ use rustls::sign::CertifiedKey;
 
 use crate::revocation::{self, Revocation};
 use crate::signer::{Kept, Sign};
+use crate::suite::Suites;
 use crate::{Result, TlsError, configuration, configure, pem, provider};
 
 /// What one end presents and what it trusts: its certificate chain and the
@@ -28,6 +29,8 @@ pub struct Identity {
     presented: Arc<CertifiedKey>,
     anchors: Arc<rustls::RootCertStore>,
     revocation: Option<Arc<Revocation>>,
+    /// The suites a server of it accepts alone, where it is narrowed.
+    suites: Option<Suites>,
 }
 
 impl Identity {
@@ -43,6 +46,7 @@ impl Identity {
             presented: Arc::new(presented),
             anchors: Arc::new(anchors(anchors_pem)?),
             revocation: None,
+            suites: None,
         })
     }
 
@@ -66,6 +70,7 @@ impl Identity {
             presented: Arc::new(CertifiedKey::new(chain, Arc::new(Kept(signer)))),
             anchors: Arc::new(anchors(anchors_pem)?),
             revocation: None,
+            suites: None,
         })
     }
 
@@ -123,9 +128,20 @@ impl Identity {
             revocation::verifier(&self.anchors, &provider, asking, self.revocation.as_ref())?;
         Ok(configuration::server(
             provider,
+            self.suites.as_ref(),
             verifier,
             Arc::clone(&self.presented),
         ))
+    }
+
+    /// A server of this identity accepting `suites` alone, at the TLS
+    /// versions they belong to: a protocol that names its own suites — an
+    /// IBM MQ queue manager's channel, by its `CipherSpec` — refuses a client
+    /// offering none of them in the handshake.
+    #[must_use]
+    pub fn offering(mut self, suites: Suites) -> Self {
+        self.suites = Some(suites);
+        self
     }
 
     /// The client side: checks the server against the anchors and presents
@@ -159,7 +175,7 @@ pub fn trusting(anchors_pem: &[u8]) -> Result<rustls::ClientConfig> {
 }
 
 /// The trust store the certificates `pem` holds make.
-fn anchors(pem: &[u8]) -> Result<rustls::RootCertStore> {
+pub(crate) fn anchors(pem: &[u8]) -> Result<rustls::RootCertStore> {
     let mut anchors = rustls::RootCertStore::empty();
     for anchor in pem::certificates(pem, "the trust anchors")? {
         anchors

@@ -37,14 +37,16 @@ use std::sync::Arc;
 use rustls::NamedGroup;
 use rustls::client::{
     ClientSessionMemoryCache, ClientSessionStore, Resumption, Tls12ClientSessionValue,
-    Tls12Resumption, Tls13ClientSessionValue,
+    Tls12Resumption, Tls13ClientSessionValue, WebPkiServerVerifier,
 };
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::ServerName;
 use rustls::server::danger::ClientCertVerifier;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 
-use crate::provider;
+use crate::checked::Checked;
+use crate::suite::Suites;
+use crate::{Result, TlsError, provider};
 
 /// How much a client's store of key exchange groups holds, in rustls's
 /// count of eight tickets a server: the groups of 256 servers.
@@ -54,16 +56,18 @@ const HINTED: usize = 256 * 8;
 /// its control connection reached.
 const LOGIN: usize = 1;
 
-/// A server built from `provider`, presenting `presented` and verifying a
+/// A server built from `provider`, accepting `suites` alone where given,
+/// at the versions they belong to, presenting `presented` and verifying a
 /// client by `verifier`: it stores no session and sends no ticket.
 pub(crate) fn server(
     provider: Arc<CryptoProvider>,
+    suites: Option<&Suites>,
     verifier: Arc<dyn ClientCertVerifier>,
     presented: Arc<CertifiedKey>,
 ) -> rustls::ServerConfig {
-    let mut config = rustls::ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(rustls::DEFAULT_VERSIONS)
-        .unwrap_or_else(|_| unreachable!("the default versions are always supported"))
+    let mut config = rustls::ServerConfig::builder_with_provider(offering(provider, suites))
+        .with_protocol_versions(suites.map_or(rustls::DEFAULT_VERSIONS, Suites::versions))
+        .unwrap_or_else(|_| unreachable!("the suites' own versions are always supported"))
         .with_client_cert_verifier(verifier)
         .with_cert_resolver(Arc::new(SingleCertAndKey::from(presented)));
     config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
@@ -91,6 +95,89 @@ pub(crate) fn client(
     config.resumption = Resumption::store(Arc::new(Hinted(ClientSessionMemoryCache::new(HINTED))))
         .tls12_resumption(Tls12Resumption::Disabled);
     config
+}
+
+/// A client checking a server against `anchors`, offering `suites` alone
+/// where given, at the versions they belong to, and presenting nothing
+/// until [`presenting`]: it keeps no session, only the group each server
+/// chose, as [`client`] does.
+///
+/// # Errors
+///
+/// Where `anchors` is empty.
+pub(crate) fn narrowed(
+    anchors: Arc<rustls::RootCertStore>,
+    suites: Option<&Suites>,
+) -> Result<rustls::ClientConfig> {
+    let checked_by = verifier(anchors, suites)?;
+    let mut config = rustls::ClientConfig::builder_with_provider(offering(provider(), suites))
+        .with_protocol_versions(suites.map_or(rustls::DEFAULT_VERSIONS, Suites::versions))
+        .map_err(|failure| TlsError::new(format!("the suites offered: {failure}")))?
+        .dangerous()
+        .with_custom_certificate_verifier(checked_by)
+        .with_no_client_auth();
+    config.resumption = Resumption::store(Arc::new(Hinted(ClientSessionMemoryCache::new(HINTED))))
+        .tls12_resumption(Tls12Resumption::Disabled);
+    Ok(config)
+}
+
+/// The check of a server's certificate against `anchors`, by the
+/// signatures the provider offering `suites` verifies: what [`narrowed`]
+/// checks by, and what [`checking`] checks for a name other than the one
+/// indicated.
+///
+/// # Errors
+///
+/// Where `anchors` is empty.
+pub(crate) fn verifier(
+    anchors: Arc<rustls::RootCertStore>,
+    suites: Option<&Suites>,
+) -> Result<Arc<WebPkiServerVerifier>> {
+    WebPkiServerVerifier::builder_with_provider(anchors, offering(provider(), suites))
+        .build()
+        .map_err(|failure| TlsError::new(format!("the trust anchors: {failure}")))
+}
+
+/// `provider` offering `suites` alone, where given.
+fn offering(provider: Arc<CryptoProvider>, suites: Option<&Suites>) -> Arc<CryptoProvider> {
+    match suites {
+        Some(suites) => Arc::new(CryptoProvider {
+            cipher_suites: suites.supported(),
+            ..(*provider).clone()
+        }),
+        None => provider,
+    }
+}
+
+/// `config`, presenting `presented` when the server asks for a
+/// certificate: the same trust, offer and store, which keeps no session.
+pub(crate) fn presenting(
+    config: &rustls::ClientConfig,
+    presented: Arc<CertifiedKey>,
+) -> rustls::ClientConfig {
+    let mut presenting = config.clone();
+    presenting.client_auth_cert_resolver = Arc::new(SingleCertAndKey::from(presented));
+    presenting
+}
+
+/// `config`, checking a server's certificate by `verifier` for `name`,
+/// whatever name the connection indicates ([`Checked`]).
+///
+/// # Errors
+///
+/// Where `name` is not one TLS can use.
+pub(crate) fn checking(
+    config: &rustls::ClientConfig,
+    verifier: &Arc<WebPkiServerVerifier>,
+    name: &str,
+) -> Result<rustls::ClientConfig> {
+    let name = ServerName::try_from(name.to_string())
+        .map_err(|_| TlsError::new(format!("a server name tls cannot use: {name}")))?;
+    let mut checking = config.clone();
+    checking
+        .dangerous()
+        .set_certificate_verifier(Arc::new(Checked::new(Arc::clone(verifier), name)));
+    Ok(checking)
 }
 
 /// `config`, for one login alone: the same trust and the same offer, with
@@ -189,7 +276,12 @@ mod tests {
             ..rustls::crypto::aws_lc_rs::default_provider()
         });
         let (roots, presented) = signed(&only);
-        let limited = server(only, Arc::new(rustls::server::NoClientAuth), presented);
+        let limited = server(
+            only,
+            None,
+            Arc::new(rustls::server::NoClientAuth),
+            presented,
+        );
         let kept = Arc::new(client(roots, None));
 
         let retried = Some(rustls::HandshakeKind::FullWithHelloRetryRequest);

@@ -128,15 +128,32 @@ fn native(protocols: &[&[u8]]) -> Result<Arc<rustls::ClientConfig>> {
     if let Some((_, config)) = native.configs.iter().find(|(kept, _)| offered(kept)) {
         return Ok(Arc::clone(config));
     }
+    let roots = kept_roots(&mut native)?;
+    let config = Arc::new(crate::alpn::offering(configure(roots), protocols));
+    let kept = protocols.iter().map(|protocol| protocol.to_vec()).collect();
+    native.configs.push((kept, Arc::clone(&config)));
+    Ok(config)
+}
+
+/// The operating system's trust store, read once for the process and kept:
+/// what a client narrowed to a protocol's own suites, or indicating a name
+/// of its own, is built over ([`crate::ClientSettings::offering`]).
+///
+/// # Errors
+///
+/// Where the store is empty or unreadable.
+pub(crate) fn native_anchors() -> Result<Arc<rustls::RootCertStore>> {
+    kept_roots(&mut NATIVE.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// The store `native` kept, or read now and kept.
+fn kept_roots(native: &mut Native) -> Result<Arc<rustls::RootCertStore>> {
     let roots = match &native.roots {
         Some(roots) => Arc::clone(roots),
         None => Arc::new(native_roots()?),
     };
     native.roots = Some(Arc::clone(&roots));
-    let config = Arc::new(crate::alpn::offering(configure(roots), protocols));
-    let kept = protocols.iter().map(|protocol| protocol.to_vec()).collect();
-    native.configs.push((kept, Arc::clone(&config)));
-    Ok(config)
+    Ok(roots)
 }
 
 /// The operating system trust store, read.

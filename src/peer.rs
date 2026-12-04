@@ -154,6 +154,15 @@ pub fn presented(connection: &rustls::ServerConnection) -> Option<Vec<u8>> {
         .map(|leaf| leaf.as_ref().to_vec())
 }
 
+/// The name the client of `connection` indicated in its hello (SNI, RFC
+/// 6066 section 3), where it indicated one: what a server that presents a
+/// certificate per name chooses by — an IBM MQ queue manager per channel,
+/// `to2e-qmgr1.chl.mq.ibm.com` for `TO.QMGR1`.
+#[must_use]
+pub fn indicated(connection: &rustls::ServerConnection) -> Option<String> {
+    connection.server_name().map(str::to_string)
+}
+
 /// A certificate's SHA-256 fingerprint, `SHA256:` then lowercase hex: the
 /// way a transport reports it beside the subject and a gate checks it.
 #[must_use]

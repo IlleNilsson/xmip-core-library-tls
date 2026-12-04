@@ -14,6 +14,15 @@
 //! which was agreed.
 //! ADR-0033, amended 2026-09-22.
 //!
+//! **A protocol's own suites, name and certificate.** [`suite`] names the
+//! suites spoken by IANA's names, every one an AEAD with forward secrecy,
+//! and [`ClientSettings::offering`] and [`Identity::offering`] narrow a
+//! connection to the ones a protocol names — IBM MQ's `CipherSpec`;
+//! [`ClientSettings::indicating`] indicates a name of the protocol's own
+//! (SNI) while the server's certificate is checked for the host's;
+//! [`ClientSettings::presenting`] presents a `certificate` secret's chain and
+//! key when the server asks (ADR-0033, amendment 2026-12-03).
+//!
 //! **Where this lives and why.** TLS was inside `xmip-core-transport-http`
 //! until 2026-09-23, so the transports that ride on HTTP could reach it and
 //! the twenty that do not — SMTP and IMAP with STARTTLS, MQTT, AMQP, Kafka,
@@ -100,6 +109,7 @@
 pub mod alpn;
 pub mod bounded;
 pub mod certificate;
+mod checked;
 mod client;
 mod client_settings;
 mod configuration;
@@ -114,6 +124,7 @@ pub mod possession;
 mod revocation;
 mod server;
 mod signer;
+pub mod suite;
 
 pub use client::{Guarded, client, client_offering, client_with, configure};
 pub use client_settings::ClientSettings;
@@ -126,6 +137,7 @@ pub use revocation::Revocation;
 pub use rustls::{ClientConfig, ServerConfig};
 pub use server::{GuardedServer, server, server_config};
 pub use signer::Sign;
+pub use suite::Suites;
 
 use std::sync::Arc;
 
